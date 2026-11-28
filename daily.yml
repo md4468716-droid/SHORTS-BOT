@@ -1,4 +1,4 @@
-# Rakho: .github/workflows/daily.yml
+: .github/workflows/daily.yml
 name: Daily Short
 on:
   schedule:
