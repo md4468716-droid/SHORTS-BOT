@@ -30,7 +30,7 @@ LANGUAGE   = "bn"                      # "bn" = Bengali, "en" = English
 NICHE      = "মজার কার্টুন গল্প ও মজার তথ্য"   # channel-er niche
 PRIVACY    = "private"                 # prothome "private" e test koro, bhalo hole "public"
 NUM_SCENES = 5                         # 5 scene ~ 25-40 second
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")  # fail korle bot nijei onno model khuje nibe
+GEMINI_MODEL = os.environ.get GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-1.5-flash").  # fail korle bot nijei onno model khuje nibe
 VOICES = {"bn": "bn-BD-NabanitaNeural", "en": "en-US-AriaNeural"}
 W, H = 1080, 1920
 FONT_URL = ("https://github.com/notofonts/bengali/raw/main/fonts/"
