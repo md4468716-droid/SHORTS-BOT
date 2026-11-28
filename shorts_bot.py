@@ -24,6 +24,8 @@ Run:
 import os, sys, json, random, asyncio, textwrap, time, datetime
 import requests
 from PIL import Image, ImageDraw, ImageFont
+if not hasattr(Image, "ANTIALIAS"):          # moviepy 1.0.3 + notun Pillow fix
+    Image.ANTIALIAS = Image.LANCZOS
 
 # ===================== CONFIG (ekhane bodlao) =====================
 LANGUAGE   = "bn"                      # "bn" = Bengali, "en" = English
@@ -103,21 +105,43 @@ Return ONLY JSON:
 
 
 # ---------- 1b. CHANNEL ANALYSIS (YouTube Data API, free) ----------
+def _find_channel(channel_url, key, base):
+    def lookup(extra):
+        p = {"key": key, "part": "contentDetails"}
+        p.update(extra)
+        r = requests.get(base + "channels", params=p, timeout=30).json()
+        return r["items"][0] if r.get("items") else None
+    if "/channel/" in channel_url:
+        cid = channel_url.split("/channel/")[1].split("/")[0].split("?")[0]
+        ch = lookup({"id": cid})
+        if ch:
+            return ch
+    if "@" in channel_url:
+        handle = channel_url.split("@")[1].split("/")[0].split("?")[0]
+        ch = lookup({"forHandle": "@" + handle})
+        if ch:
+            return ch
+        s = requests.get(base + "search", timeout=30, params={
+            "key": key, "part": "snippet", "type": "channel", "q": handle, "maxResults": 1}).json()
+        if s.get("items"):
+            ch = lookup({"id": s["items"][0]["snippet"]["channelId"]})
+            if ch:
+                return ch
+    import re
+    html = requests.get(channel_url, timeout=30, headers={"User-Agent": "Mozilla/5.0"}).text
+    m = re.search(r'"channelId":"(UC[\w-]{22})"', html) or re.search(r'channel/(UC[\w-]{22})', html)
+    if m:
+        ch = lookup({"id": m.group(1)})
+        if ch:
+            return ch
+    raise ValueError("Channel khuje pawa jayni, CHANNEL_URL ar YT_API_KEY check koro")
+
+
 def get_top_videos(channel_url, n=5):
     """Channel-er sobcheye beshi view pawa video gulo ber kore."""
     key = os.environ["YT_API_KEY"]
     base = "https://www.googleapis.com/youtube/v3/"
-    params = {"key": key, "part": "contentDetails"}
-    if "/channel/" in channel_url:
-        params["id"] = channel_url.split("/channel/")[1].split("/")[0].split("?")[0]
-    elif "@" in channel_url:
-        params["forHandle"] = "@" + channel_url.split("@")[1].split("/")[0].split("?")[0]
-    else:
-        raise ValueError("Link-e @handle ba /channel/ID thakte hobe")
-    r = requests.get(base + "channels", params=params, timeout=30).json()
-    if "items" not in r:
-        raise ValueError("YouTube API jabab: " + str(r)[:300])
-    ch = r["items"][0]
+    ch = _find_channel(channel_url, key, base)
     uploads = ch["contentDetails"]["relatedPlaylists"]["uploads"]
     items = requests.get(base + "playlistItems", timeout=30, params={
         "key": key, "part": "contentDetails", "playlistId": uploads, "maxResults": 50}).json().get("items", [])
@@ -147,15 +171,16 @@ def make_image(prompt, path, seed):
     url = ("https://image.pollinations.ai/prompt/"
            + requests.utils.quote(prompt + ", vertical, high quality")
            + f"?width={W}&height={H}&nologo=true&seed={seed}")
-    for _ in range(3):
+    for attempt in range(2):
         try:
-            r = requests.get(url, timeout=120)
+            r = requests.get(url, timeout=45)
             if r.status_code == 200 and len(r.content) > 5000:
                 open(path, "wb").write(r.content)
                 return
-        except Exception:
-            pass
-        time.sleep(3)
+            print("Image fail, status:", r.status_code)
+        except Exception as e:
+            print("Image fail:", str(e)[:100])
+        time.sleep(2)
     # fallback: plain colour background
     Image.new("RGB", (W, H), (random.randint(30, 200),) * 3).save(path)
 
