@@ -30,7 +30,7 @@ LANGUAGE   = "bn"                      # "bn" = Bengali, "en" = English
 NICHE      = "মজার কার্টুন গল্প ও মজার তথ্য"   # channel-er niche
 PRIVACY    = "private"                 # prothome "private" e test koro, bhalo hole "public"
 NUM_SCENES = 5                         # 5 scene ~ 25-40 second
-GEMINI_MODEL = "gemini-2.0-flash"      # free model; naam bodlale ekhane change koro
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")  # fail korle bot nijei onno model khuje nibe
 VOICES = {"bn": "bn-BD-NabanitaNeural", "en": "en-US-AriaNeural"}
 W, H = 1080, 1920
 FONT_URL = ("https://github.com/notofonts/bengali/raw/main/fonts/"
@@ -42,14 +42,42 @@ OUT = "output"
 os.makedirs(OUT, exist_ok=True)
 
 
-# ---------- 1. SCRIPT (Gemini free) ----------
-def make_script(topic=None, top_videos=None):
+# ---------- Gemini helper (model bondho hole nijei onno model try kore) ----------
+def _call_gemini(prompt):
     import google.generativeai as genai
     genai.configure(api_key=os.environ["GEMINI_API_KEY"])
-    model = genai.GenerativeModel(
-        GEMINI_MODEL,
-        generation_config={"response_mime_type": "application/json"},
-    )
+    cfg = {"response_mime_type": "application/json"}
+    tried, last = [], None
+    candidates = [GEMINI_MODEL]
+    refilled = False
+    while candidates and len(tried) < 6:
+        name = candidates.pop(0)
+        if name in tried:
+            continue
+        tried.append(name)
+        try:
+            model = genai.GenerativeModel(name, generation_config=cfg)
+            text = model.generate_content(prompt).text
+            print("Gemini model used:", name)
+            return text
+        except Exception as e:
+            last = e
+            print("Model fail:", name, "->", str(e)[:120])
+            if not refilled:
+                refilled = True
+                bad = ("image", "tts", "live", "audio", "vision", "embedding", "robotics", "computer")
+                try:
+                    found = [m.name.replace("models/", "") for m in genai.list_models()
+                             if "generateContent" in m.supported_generation_methods
+                             and "flash" in m.name and not any(b in m.name for b in bad)]
+                    candidates = sorted(found, reverse=True)
+                except Exception as e2:
+                    print("list_models fail:", e2)
+    raise last
+
+
+# ---------- 1. SCRIPT (Gemini free) ----------
+def make_script(topic=None, top_videos=None):
     lang = "Bengali (Bangla script)" if LANGUAGE == "bn" else "English"
     topic_line = f"Topic: {topic}" if topic else "Pick a fresh, interesting topic yourself."
     if top_videos:
@@ -69,7 +97,7 @@ Return ONLY JSON:
 {{"title": "...(under 70 chars, {lang})", "description": "...", "hashtags": ["#shorts", "..."],
   "scenes": [{{"narration": "...", "image_prompt": "..."}}]}}
 """
-    data = json.loads(model.generate_content(prompt).text)
+    data = json.loads(_call_gemini(prompt))
     data["scenes"] = data["scenes"][:NUM_SCENES]
     return data
 
@@ -86,7 +114,10 @@ def get_top_videos(channel_url, n=5):
         params["forHandle"] = "@" + channel_url.split("@")[1].split("/")[0].split("?")[0]
     else:
         raise ValueError("Link-e @handle ba /channel/ID thakte hobe")
-    ch = requests.get(base + "channels", params=params, timeout=30).json()["items"][0]
+    r = requests.get(base + "channels", params=params, timeout=30).json()
+    if "items" not in r:
+        raise ValueError("YouTube API jabab: " + str(r)[:300])
+    ch = r["items"][0]
     uploads = ch["contentDetails"]["relatedPlaylists"]["uploads"]
     items = requests.get(base + "playlistItems", timeout=30, params={
         "key": key, "part": "contentDetails", "playlistId": uploads, "maxResults": 50}).json().get("items", [])
